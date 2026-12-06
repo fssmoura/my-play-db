@@ -55,7 +55,7 @@ Rules a redesign must keep, with the HIG reason where there is one.
 
 **Dates**
 
-- Numeric dates are day first, dd-mm-yyyy (the owner's preference), never
+- Numeric dates are day first, dd/mm/yyyy (the owner's preference), never
   the browser's locale order.
 
 **Search**
