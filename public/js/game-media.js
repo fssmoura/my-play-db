@@ -250,46 +250,34 @@ function buildRow(section, { caption, behind, onImageLoad, onSetAs }) {
   return wrap;
 }
 
-// A mouse scrolls a row by dragging it (which glides on after a flick), or
-// with its wheel while over it, eased rather than in steps (until the row's
-// end, when the page takes over again). Fingers and trackpads scroll it
+// A mouse scrolls a row only by dragging it (which glides on after a flick);
+// its wheel is left to scroll the page. Fingers and trackpads scroll it
 // natively.
 const FRICTION = 0.95; // speed kept per 16ms of glide
-const EASE = 0.8; // distance left to the wheel's target per 16ms
 
 function wireRowScrolling(row) {
   // Kept here rather than read back: browsers round scrollLeft.
   let pos = 0;
-  let target = 0;
   let velocity = 0;
-  let mode = null; // "glide" after a drag, "ease" after the wheel
   let raf = 0;
   let last = 0;
   const max = () => row.scrollWidth - row.clientWidth;
-  const clamp = (x) => Math.min(max(), Math.max(0, x));
   const stop = () => {
     cancelAnimationFrame(raf);
     raf = 0;
-    mode = null;
   };
   const frame = (now) => {
     const steps = Math.min(48, now - last) / 16;
     last = now;
-    if (mode === "ease") {
-      pos += (target - pos) * (1 - EASE ** steps);
-      if (Math.abs(target - pos) < 0.5) pos = target;
-    } else {
-      pos += velocity * steps * 16;
-      velocity *= FRICTION ** steps;
-      if (pos <= 0 || pos >= max()) velocity = 0;
-      pos = clamp(pos);
-    }
+    pos += velocity * steps * 16;
+    velocity *= FRICTION ** steps;
+    if (pos <= 0 || pos >= max()) velocity = 0;
+    pos = Math.min(max(), Math.max(0, pos));
     row.scrollLeft = pos;
-    const done = mode === "ease" ? pos === target : Math.abs(velocity) < 0.02;
-    raf = done ? (stop(), 0) : requestAnimationFrame(frame);
+    raf =
+      Math.abs(velocity) < 0.02 ? (stop(), 0) : requestAnimationFrame(frame);
   };
-  const run = (m) => {
-    mode = m;
+  const glide = () => {
     if (raf) return;
     last = performance.now();
     raf = requestAnimationFrame(frame);
@@ -331,7 +319,7 @@ function wireRowScrolling(row) {
     velocity = fresh ? -(b.x - a.x) / (b.t - a.t) : 0;
     if (Math.abs(velocity) < 0.1) return;
     pos = row.scrollLeft;
-    run("glide");
+    glide();
   };
   row.addEventListener("pointerup", end);
   row.addEventListener("pointercancel", end);
@@ -345,28 +333,6 @@ function wireRowScrolling(row) {
       e.stopPropagation();
     },
     true,
-  );
-  // One wheel gesture stays with the row: reaching its end mid-spin doesn't
-  // hand the rest to the page; a fresh spin (after a short pause) does.
-  let latchUntil = 0;
-  row.addEventListener(
-    "wheel",
-    (e) => {
-      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-      const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
-      const easing = mode === "ease";
-      const from = easing ? target : row.scrollLeft;
-      const atEnd =
-        (delta < 0 && from <= 0) || (delta > 0 && from >= max() - 1);
-      if (atEnd && e.timeStamp > latchUntil) return;
-      e.preventDefault();
-      latchUntil = e.timeStamp + 250;
-      if (atEnd) return;
-      if (!easing) pos = row.scrollLeft;
-      target = clamp(from + delta);
-      run("ease");
-    },
-    { passive: false },
   );
 }
 export function gameMediaSections(

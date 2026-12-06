@@ -151,9 +151,8 @@ Rules a redesign must keep, with the HIG reason where there is one.
   each drawn only when the game has some. A section is a title with a chevron
   over a sideways row of 16:9 cards, the next one peeking in, shimmering like
   the results grid until their picture arrives. No arrows: a mouse drags the
-  row (gliding on after a flick) or turns its wheel over it (eased, not in
-  steps; one spin stays with the row even at its end, and the page only
-  scrolls on a fresh spin); cards snap under a finger only. Trailers run newest first (IGDB
+  row (gliding on after a flick); its wheel always scrolls the page, never the
+  row. Cards snap under a finger only. Trailers run newest first (IGDB
   lists them oldest first, with no dates). Trailer cards show the video's title and a play
   mark; no running time, since YouTube only gives that through a keyed API.
   The title opens every card of the section as a full-screen grid.
