@@ -97,7 +97,9 @@ const isHidden = (item) => item.secret && !item.earned;
 
 function earnedDate(iso, withTime) {
   const d = new Date(iso);
-  const date = d.toLocaleDateString();
+  const pad = (n) => String(n).padStart(2, "0");
+  // Day first, always (dd-mm-yyyy).
+  const date = `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
   return withTime
     ? `${date} ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
     : date;

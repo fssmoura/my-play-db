@@ -53,6 +53,11 @@ Checked against Apple's own pages (Oct 2026):
 
 Rules a redesign must keep, with the HIG reason where there is one.
 
+**Dates**
+
+- Numeric dates are day first, dd-mm-yyyy (the owner's preference), never
+  the browser's locale order.
+
 **Search**
 
 - Search mode (the search field, the results page and the Back circle) is one
