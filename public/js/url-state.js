@@ -1,5 +1,8 @@
 // The address mirrors the search: /?q=zelda&types=0,1&library=1 (library=1 is
-// In Library, and alone it is the library with nothing typed). A game page is
+// In Library, and alone it is the library with nothing typed). The home
+// screen's Library view is /?view=library, with &sort=name|playtime|completion
+// when not sorted by most recent (replaced, never pushed, when either
+// changes). A game page is
 // its own page with its own address, /?game=1234 (pushed by app-shell.js);
 // while it is open nothing here writes to the address. Written with
 // replaceState while typing and filtering (it never adds history entries, and
@@ -8,9 +11,10 @@
 
 const MAX_TYPE = 14;
 
-// { query, types, library, game } from a query string; types are integers
-// 0-14, sorted; library is true for library=1; game is a positive integer or
-// null.
+// { query, types, library, game, view, sort } from a query string; types are
+// integers 0-14, sorted; library is true for library=1; game is a positive
+// integer or null; view is "library" or "home"; sort is the Library view's
+// sort as written (checked by the caller), or null.
 export function readUrl(search = location.search) {
   const params = new URLSearchParams(search);
   const query = (params.get("q") ?? "").trim();
@@ -30,7 +34,16 @@ export function readUrl(search = location.search) {
     types,
     library: params.get("library") === "1",
     game: Number.isSafeInteger(game) ? game : null,
+    view: params.get("view") === "library" ? "library" : "home",
+    sort: params.get("sort"),
   };
+}
+
+// The home screen's address for a view: /?view=library (plus &sort=name when
+// the Library isn't on its default sort), or / for Home.
+export function viewUrl(view, path = location.pathname, sort = null) {
+  if (view !== "library") return path;
+  return sort ? `${path}?view=library&sort=${sort}` : `${path}?view=library`;
 }
 
 export function buildUrl(

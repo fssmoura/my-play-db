@@ -216,7 +216,7 @@ For large originals, use the host's own resize parameter if it has one.
   locally with the same ranking. It skips `platforms` and `release_dates`,
   which made up most of the ~1 MB download and that cards don't need.
 - **Each app load syncs the stores** (`library.sync()`, the same endpoint as
-  the lab, so its 15-minute rule stops repeats), then reloads the library. A
+  the lab, so its 30-minute rule stops repeats), then reloads the library. A
   glass pill at the top shows while any sync runs (`sync-indicator.js`), its
   ring
   filled from the server's progress lines: each store an equal share, full
@@ -249,8 +249,9 @@ For large originals, use the host's own resize parameter if it has one.
   the swipe, not an image drag.
 - The banner fades with a mask, not a black overlay, so there is no band on
   bright banners.
-- The bottom bar's spring variables live on the stage, not the bar - a
-  declaration on the bar would override the inherited value.
+- Each bottom bar (the game page's and the Library's) carries its own spring
+  variables (`--bar-t`, `--bar-show`), set inline on the bar, so the two never
+  share state.
 - **A game with no logo** (none, or it failed to load) shows its name in the
   logo's place (`gameName`, `.game-name`), as content under the header. Without
   a banner the first thing on the sheet starts 44px down.

@@ -15,7 +15,7 @@ import { createLibrary } from "/js/library.js";
 import { storedCovers } from "/js/games-cache.js";
 import { preloadImage } from "/js/image-url.js";
 import * as searchEngine from "/js/search.js";
-import { readUrl, wireUrl } from "/js/url-state.js";
+import { readUrl, wireUrl, viewUrl } from "/js/url-state.js";
 import { createPageSwitcher } from "/js/pages.js";
 import { createResultsPage } from "/js/results-page.js";
 import { mountMenu, unmountMenu } from "/js/menu.js";
@@ -26,7 +26,7 @@ import { createSyncPill, wirePullToRefresh } from "/js/sync-indicator.js";
 // page. When the page was loaded straight into a search or a game (a refreshed
 // or shared link) there is no entry of ours to pop, so leaving rewrites the
 // address instead.
-function wireHistory(searchState, game) {
+function wireHistory(searchState, game, homeUrl) {
   let owns = false; // our entry is the current one
   let pendingPops = 0; // history.back() calls of ours still in flight
   let pendingPush = false; // search re-entered before those finished
@@ -71,7 +71,7 @@ function wireHistory(searchState, game) {
     }
     // Loaded straight onto the game page: there is nothing to go back to,
     // so the address becomes home.
-    history.replaceState(history.state, "", location.pathname);
+    history.replaceState(history.state, "", homeUrl());
   });
 
   const offEnter = searchState.on("enter", () => {
@@ -90,8 +90,8 @@ function wireHistory(searchState, game) {
       owns = false;
       pendingPops++;
       history.back();
-    } else if (location.search) {
-      history.replaceState(null, "", location.pathname);
+    } else if (location.pathname + location.search !== homeUrl()) {
+      history.replaceState(null, "", homeUrl());
     }
   });
 
@@ -156,6 +156,108 @@ function wireHistory(searchState, game) {
 
 let cleanup = null;
 
+const byTitle = (a, b) => a.name.localeCompare(b.name);
+const time = (iso) => (iso ? Date.parse(iso) : 0);
+// The Library view's sorts (the lab's four). Games with no achievement list,
+// or hidden progress, sort last by completion; at equal completion an earned
+// platinum comes first, then the most recently played.
+const SORTS = {
+  recent: (a, b) => time(b.lastPlayed) - time(a.lastPlayed) || byTitle(a, b),
+  name: byTitle,
+  playtime: (a, b) => (b.playtime ?? 0) - (a.playtime ?? 0) || byTitle(a, b),
+  completion: (a, b) =>
+    (b.completion ?? -1) - (a.completion ?? -1) ||
+    Number(b.platinum) - Number(a.platinum) ||
+    time(b.lastPlayed) - time(a.lastPlayed) ||
+    byTitle(a, b),
+};
+
+// How the Library view is sorted (`initial` if it names a sort, else most
+// recent; mirrored in the address by app-shell) and which stores it shows
+// (none chosen means all; not in the address). Events: "change".
+function createShelf(initial) {
+  let sort = SORTS[initial] ? initial : "recent";
+  const stores = new Set();
+  const listeners = new Set();
+  const emit = () => listeners.forEach((fn) => fn());
+  return {
+    get sort() {
+      return sort;
+    },
+    setSort(next) {
+      if (next === sort || !SORTS[next]) return;
+      sort = next;
+      emit();
+    },
+    hasStore: (store) => stores.has(store),
+    get storeCount() {
+      return stores.size;
+    },
+    toggleStore(store) {
+      if (!stores.delete(store)) stores.add(store);
+      emit();
+    },
+    clearStores() {
+      if (!stores.size) return;
+      stores.clear();
+      emit();
+    },
+    apply(games) {
+      const kept = stores.size
+        ? games.filter((game) => game.stores.some((s) => stores.has(s)))
+        : games;
+      return [...kept].sort(SORTS[sort]);
+    },
+    on(event, fn) {
+      if (event !== "change") return () => {};
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}
+
+// The owned games, sorted and filtered by the shelf, in the shape the results
+// page draws (see search-session.js). Skeletons until the first load; redrawn
+// when the list reloads or a cover changes (refresh). A new sort or filter
+// starts a new generation, so the grid goes back to the top.
+function libraryFeed(library, shelf) {
+  const listeners = new Set();
+  const emit = () => listeners.forEach((fn) => fn());
+  let cached = null;
+  let cachedFrom = null;
+  let generation = 0;
+  library.on("change", () => {
+    cached = null;
+    emit();
+  });
+  shelf.on("change", () => {
+    cached = null;
+    generation++;
+    emit();
+  });
+  return {
+    get status() {
+      return library.ready ? "done" : "loading";
+    },
+    get visible() {
+      if (!cached || cachedFrom !== library.games) {
+        cachedFrom = library.games;
+        cached = shelf.apply(library.games);
+      }
+      return cached;
+    },
+    get generation() {
+      return generation;
+    },
+    refresh: emit,
+    on(event, fn) {
+      if (event !== "change") return () => {};
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}
+
 export function mountApp() {
   if (cleanup) return;
 
@@ -166,7 +268,8 @@ export function mountApp() {
   const searchState = createSearchState();
   const pages = createPageSwitcher(content);
 
-  // Today's only page is the existing blank one.
+  // Home and Library are two views of the home screen, swapped by the toggle
+  // at the top left. Home is blank for now.
   pages.register("home", document.createElement("section"));
   pages.show("home");
 
@@ -174,6 +277,20 @@ export function mountApp() {
   const filter = createFilterState();
   const library = createLibrary();
   library.load();
+  // The view chosen with the top-left toggle; a link with ?view=library opens
+  // on Library, sorted as its &sort= says.
+  const initial = readUrl();
+  const shelf = createShelf(initial.sort);
+  const ownedFeed = libraryFeed(library, shelf);
+  const libraryView = createResultsPage(ownedFeed, {
+    onOpen: (id) => game.open(id),
+    play: true,
+  });
+  libraryView.element.setAttribute("aria-label", "Library");
+  pages.register("library", libraryView.element);
+  let view =
+    initial.game || initial.query || initial.library ? "home" : initial.view;
+  if (view === "library") pages.swap("library");
   // The popular list, resolved only once its first page of covers is
   // downloaded and decoded (2s at most), so the cards slide in with their
   // images rather than shimmering after. Custom covers are big SteamGridDB
@@ -214,7 +331,10 @@ export function mountApp() {
       pages.back();
     }),
   ];
-  const history_ = wireHistory(searchState, game);
+  // Home's address: the view, and the Library's sort unless it's the default.
+  const homeUrl = () =>
+    viewUrl(view, location.pathname, shelf.sort === "recent" ? null : shelf.sort);
+  const history_ = wireHistory(searchState, game, homeUrl);
   const stopUrl = wireUrl({ searchState, filter, game });
   const scrollIndicator = createOverlayScroll({
     content,
@@ -222,7 +342,29 @@ export function mountApp() {
     bottom: 12,
   });
 
-  mountMenu({ search: searchState, filter, game });
+  mountMenu({
+    search: searchState,
+    filter,
+    game,
+    library,
+    shelf,
+    view,
+    onView: (next) => {
+      view = next;
+      pages.swap(next);
+      window.scrollTo(0, 0);
+      history.replaceState(history.state, "", homeUrl());
+    },
+  });
+  // A new sort shows in the address while home is what's on screen (the
+  // toolbar only shows then).
+  offs.push(
+    shelf.on("change", () => {
+      if (view === "library" && !searchState.active && !game.isOpen) {
+        history.replaceState(history.state, "", homeUrl());
+      }
+    }),
+  );
   // Signed in by now (mountApp runs only with a session): bring the stores up
   // to date in the background, once per app load, with the pill showing. The
   // pill goes in the menu stage, so it comes after mountMenu.
@@ -246,16 +388,17 @@ export function mountApp() {
       const cover = (await storedCovers([id])).get(id);
       if (!cover) return;
       library.setCover(id, cover);
+      ownedFeed.refresh();
       session.setCover(id, cover);
     }),
   );
   searchEngine.warmUp();
   // Pull down on home (nothing on top, no menu open) syncs again, past the
-  // 15-minute rule but not the server's 1-minute one. One already running is
+  // 30-minute rule but not the server's 1-minute one. One already running is
   // left to finish.
   const stopPull = wirePullToRefresh({
     canPull: (event) =>
-      pages.current === "home" &&
+      (pages.current === "home" || pages.current === "library") &&
       !searchState.active &&
       !game.isOpen &&
       !library.syncing &&
@@ -272,7 +415,6 @@ export function mountApp() {
   // no search underneath. Otherwise a link with ?q= or ?library=1 opens
   // straight into that search, filters applied first, so they count as set
   // before the search.
-  const initial = readUrl();
   if (initial.game) {
     const url = `${location.pathname}?game=${initial.game}`;
     if (location.pathname + location.search !== url)
@@ -295,6 +437,7 @@ export function mountApp() {
     history_.cleanup();
     offs.forEach((off) => off());
     results.destroy();
+    libraryView.destroy();
     session.destroy();
     content.remove();
   };

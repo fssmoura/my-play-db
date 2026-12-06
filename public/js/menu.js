@@ -11,7 +11,12 @@ import { signOut } from "/js/session.js";
 import { createSpring } from "/js/spring.js";
 import { createOverlayScroll } from "/js/overlay-scroll.js";
 import { TYPES, COMMON_TYPES } from "/js/result-types.js";
-import { BAR_ITEMS, buildBottomBar, wireBottomBar } from "/js/bottom-bar.js";
+import {
+  BAR_ITEMS,
+  buildBottomBar,
+  wireBottomBar,
+  wireLibraryBar,
+} from "/js/bottom-bar.js";
 import { trackGlassLenses } from "/js/glass-refresh.js";
 import { buildCustomize, wireCustomize } from "/js/customize.js";
 
@@ -21,6 +26,14 @@ const LIQUID_GL_HELPER_URL =
 
 // Icons: viewBox plus inner markup. "fill" icons are solid, "stroke" icons
 // are outlines whose weight is --icon-stroke in menu.css.
+function libraryBarIcon(body) {
+  return {
+    viewBox: "0 0 24 24",
+    style: "stroke",
+    markup: `<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">${body}</g>`,
+  };
+}
+
 const ICONS = {
   back: {
     viewBox: "0 0 24 24",
@@ -43,11 +56,12 @@ const ICONS = {
   },
   // Filter pull-down rows: In Library, By Type, Clear all, and the submenu
   // chevron (points right; menu.css turns it down when expanded).
+  // A game controller. Draws its own 2 stroke, so it ignores --icon-stroke.
   library: {
     viewBox: "0 0 24 24",
     style: "stroke",
     markup:
-      '<path stroke-width="2" d="M2 3L7 3L7 21L2 21L2 3ZM7 3L12 3L12 21L7 21L7 3ZM12 4.4864L16.3257 3L22 19.5136L17.6743 21L12 4.4864Z" />',
+      '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m9 15l-2.968 2.968A2.362 2.362 0 0 1 2 16.298V15l1.357-6.784A4 4 0 0 1 7.279 5h9.442a4 4 0 0 1 3.922 3.216L22 15v1.297a2.362 2.362 0 0 1-4.032 1.67L15 15z" /><path d="m9 5l1 2h4l1-2" /></g>',
   },
   byType: {
     viewBox: "0 0 24 24",
@@ -140,6 +154,13 @@ const ICONS = {
     markup:
       '<path fill-rule="evenodd" d="M2 12a2 2 0 1 1 4 0a2 2 0 0 1-4 0m8 0a2 2 0 1 1 4 0a2 2 0 0 1-4 0m8 0a2 2 0 1 1 4 0a2 2 0 0 1-4 0" clip-rule="evenodd" />',
   },
+  // Home in the top-left view toggle.
+  home: {
+    viewBox: "0 0 28 28",
+    style: "fill",
+    markup:
+      '<path d="M12.592 3.495a2.25 2.25 0 0 1 2.816 0l7.75 6.218A2.25 2.25 0 0 1 24 11.468v11.28a2.25 2.25 0 0 1-2.25 2.25h-3a2.25 2.25 0 0 1-2.25-2.25v-6a.75.75 0 0 0-.75-.75h-3.5a.75.75 0 0 0-.75.75v6a2.25 2.25 0 0 1-2.25 2.25h-3A2.25 2.25 0 0 1 4 22.749v-11.28c0-.682.31-1.328.842-1.755zm1.877 1.17a.75.75 0 0 0-.938 0l-7.75 6.218a.75.75 0 0 0-.281.585v11.28c0 .415.336.75.75.75h3a.75.75 0 0 0 .75-.75v-6a2.25 2.25 0 0 1 2.25-2.25h3.5a2.25 2.25 0 0 1 2.25 2.25v6c0 .415.336.75.75.75h3a.75.75 0 0 0 .75-.75v-11.28a.75.75 0 0 0-.28-.585z" />',
+  },
   // Bottom toolbar (game page). Draws its own 1.5 stroke, so it ignores
   // --icon-stroke.
   customize: {
@@ -154,6 +175,23 @@ const ICONS = {
     markup:
       '<path d="M9 13h7v-2H9V7l-6 5l6 5z" /><path d="M19 3h-7v2h7v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2" />',
   },
+  // Library bar: the lab's sort icons, and Store. Each draws its own 2
+  // stroke, so it ignores --icon-stroke.
+  sortRecent: libraryBarIcon(
+    '<circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />',
+  ),
+  sortTitle: libraryBarIcon(
+    '<path d="M4 17l3-10 3 10M5 14h4" /><path d="M14 7h6l-6 10h6" />',
+  ),
+  sortPlaytime: libraryBarIcon(
+    '<path d="M6 3h12M6 21h12M7 3c0 5 10 7 10 18M17 3c0 5-10 7-10 18" />',
+  ),
+  sortCompletion: libraryBarIcon(
+    '<path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6" />',
+  ),
+  store: libraryBarIcon(
+    '<path d="M4 9l1.5-5h13L20 9" /><path d="M4 9h16v11H4z" /><path d="M10 20v-6h4v6" />',
+  ),
   lab: {
     viewBox: "0 0 48 48",
     style: "stroke",
@@ -333,6 +371,100 @@ function buildBackButton() {
     label: "Back",
     icon: "back",
   });
+}
+
+// The views on home, as a toggle in a pill at the top left (where Back takes
+// over while search or a game is open). `chosen` starts pressed.
+const VIEWS = [
+  { id: "home", label: "Home", icon: "home" },
+  { id: "library", label: "Library", icon: "library" },
+];
+
+function buildViewToggle(chosen = VIEWS[0].id) {
+  const pill = document.createElement("div");
+  pill.id = "app-views";
+  pill.className = "menu menu-views";
+  pill.setAttribute("role", "group");
+  pill.setAttribute("aria-label", "View");
+
+  const row = document.createElement("div");
+  row.className = "menu-row";
+  for (const view of VIEWS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "menu-item";
+    button.dataset.view = view.id;
+    button.title = view.label;
+    button.setAttribute("aria-label", view.label);
+    button.setAttribute("aria-pressed", String(view.id === chosen));
+    button.innerHTML = iconSvg(view.icon);
+    row.append(button);
+  }
+  pill.append(row);
+  return pill;
+}
+
+// Clicking a view shows it (onView) and marks it chosen.
+function wireViewToggle(pill, onView) {
+  const onClick = (event) => {
+    const button = event.target.closest("[data-view]");
+    if (!button || button.getAttribute("aria-pressed") === "true") return;
+    for (const other of pill.querySelectorAll("[data-view]")) {
+      other.setAttribute("aria-pressed", String(other === button));
+    }
+    onView?.(button.dataset.view);
+  };
+  pill.addEventListener("click", onClick);
+  return () => pill.removeEventListener("click", onClick);
+}
+
+// A quick sideways swipe on home moves to the neighbouring view, as if its
+// toggle button were tapped: left goes to Library, right back to Home. Only
+// with nothing on top (search, a game, an open menu), only clearly sideways,
+// and not from the screen's left edge (the browser's own back swipe).
+const SWIPE_MIN = 60;
+const SWIPE_MS = 600;
+const EDGE = 20;
+
+function wireViewSwipe(pill, { search, game }) {
+  let start = null;
+  const onStart = (event) => {
+    start = null;
+    if (event.touches.length !== 1) return;
+    if (search.active || game.isOpen || document.querySelector(".is-open")) {
+      return;
+    }
+    if (event.target.closest?.("input, textarea")) return;
+    const { clientX: x, clientY: y } = event.touches[0];
+    if (x < EDGE) return;
+    start = { x, y, at: event.timeStamp };
+  };
+  const onEnd = (event) => {
+    if (!start) return;
+    const { clientX, clientY } = event.changedTouches[0];
+    const dx = clientX - start.x;
+    const dy = clientY - start.y;
+    const quick = event.timeStamp - start.at < SWIPE_MS;
+    start = null;
+    if (!quick || Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < 1.5 * Math.abs(dy))
+      return;
+    const buttons = [...pill.querySelectorAll("[data-view]")];
+    const at = buttons.findIndex(
+      (b) => b.getAttribute("aria-pressed") === "true",
+    );
+    buttons[at + (dx < 0 ? 1 : -1)]?.click();
+  };
+  const onCancel = () => {
+    start = null;
+  };
+  document.addEventListener("touchstart", onStart, { passive: true });
+  document.addEventListener("touchend", onEnd, { passive: true });
+  document.addEventListener("touchcancel", onCancel, { passive: true });
+  return () => {
+    document.removeEventListener("touchstart", onStart);
+    document.removeEventListener("touchend", onEnd);
+    document.removeEventListener("touchcancel", onCancel);
+  };
 }
 
 // The filter circle, left of the search pill: a lens like the Back circle
@@ -872,6 +1004,235 @@ function wireFilter({
   };
 }
 
+// The Library view's bottom bar: the lab's four sorts (the chosen one
+// pressed) and Store, which opens a menu of stores upward. Labels are short
+// to fit five across a phone; `title` is the full name.
+const LIBRARY_SORTS = [
+  { id: "recent", label: "Recent", title: "Recently played", icon: "sortRecent" },
+  { id: "playtime", label: "Playtime", title: "Most played", icon: "sortPlaytime" },
+  { id: "completion", label: "Completion", title: "Completion", icon: "sortCompletion" },
+  { id: "name", label: "By Name", title: "By name", icon: "sortTitle" },
+];
+
+// Store names, in menu order (same names as the lab); others sort with Other.
+const STORE_NAMES = {
+  steam: "Steam",
+  epic: "Epic",
+  playstation: "PlayStation",
+  xbox: "Xbox",
+  microsoft: "Microsoft",
+  ea: "EA",
+  battlenet: "Battle.net",
+  riot: "Riot",
+  rockstar: "Rockstar",
+  other: "Other",
+  unknown: "Unknown",
+};
+const STORE_ORDER = Object.keys(STORE_NAMES);
+const storeRank = (store) => {
+  const at = STORE_ORDER.indexOf(store);
+  return at < 0 ? STORE_ORDER.indexOf("other") : at;
+};
+
+// Builds and wires the Library bar and its Store menu. The bar shows while
+// the Library view is up with nothing on top. The Store menu lists each store
+// held with its game count, as checkboxes (none ticked means all), then Clear
+// all; it closes when the bar shrinks or hides. Returns the elements, a
+// setView(view) to call when the view changes, and cleanup.
+function mountLibraryBar({ stage, shelf, library, search, game, view }) {
+  const items = [
+    ...LIBRARY_SORTS.map((sort) => ({
+      ...sort,
+      onSelect: () => shelf.setSort(sort.id),
+    })),
+    { id: "store", label: "Store", icon: "store" },
+  ];
+  const { bar, buttons } = buildBottomBar(items, iconSvg, {
+    id: "app-library-bar",
+    label: "Library",
+  });
+  const sortButtons = buttons.slice(0, LIBRARY_SORTS.length);
+  sortButtons.forEach((button, i) => {
+    button.title = LIBRARY_SORTS[i].title;
+    button.setAttribute("aria-label", LIBRARY_SORTS[i].title);
+  });
+  const storeButton = buttons.at(-1);
+  storeButton.title = "Store";
+  storeButton.setAttribute("aria-haspopup", "menu");
+  storeButton.setAttribute("aria-expanded", "false");
+  storeButton.setAttribute("aria-controls", "app-store-panel");
+  // Store is a menu, not a sort: set apart by a divider, and a count of the
+  // stores chosen, shown only when some are.
+  const divider = document.createElement("span");
+  divider.className = "menu-bottom-divider";
+  divider.setAttribute("aria-hidden", "true");
+  storeButton.before(divider);
+  const storeBadge = document.createElement("span");
+  storeBadge.className = "menu-bottom-badge";
+  storeBadge.hidden = true;
+  storeBadge.setAttribute("aria-hidden", "true");
+  storeButton.append(storeBadge);
+
+  // Each button is as wide as its label needs (at least 54px), so short and
+  // long labels sit evenly; measured once the labels have their font.
+  const fitButtons = () => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    for (const button of buttons) {
+      const label = button.querySelector(".menu-bottom-label");
+      const style = getComputedStyle(label);
+      ctx.font =
+        style.font ||
+        `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const width = Math.ceil(ctx.measureText(label.textContent).width);
+      button.style.setProperty("--bar-item", `${Math.max(54, width + 12)}px`);
+    }
+  };
+  document.fonts?.ready.then(fitButtons);
+
+  const panel = document.createElement("div");
+  panel.id = "app-store-panel";
+  panel.className = "menu-panel menu-store-panel has-counts";
+  panel.setAttribute("role", "menu");
+  panel.setAttribute("aria-label", "Store");
+  const list = document.createElement("div");
+  list.className = "menu-panel-scroll overlay-scroll-host";
+  const line = document.createElement("div");
+  line.className = "menu-panel-separator";
+  line.setAttribute("role", "separator");
+  const clearAll = document.createElement("button");
+  clearAll.type = "button";
+  clearAll.className = "menu-panel-item menu-panel-item-destructive";
+  clearAll.setAttribute("role", "menuitem");
+  clearAll.innerHTML = `${iconSvg("clearAll")}<span class="menu-panel-label">Clear all</span>`;
+  panel.append(list, line, clearAll);
+
+  function renderStores() {
+    const counts = new Map();
+    for (const g of library.games) {
+      for (const store of g.stores ?? []) {
+        counts.set(store, (counts.get(store) ?? 0) + 1);
+      }
+    }
+    const stores = [...counts.keys()].sort(
+      (a, b) => storeRank(a) - storeRank(b) || a.localeCompare(b),
+    );
+    list.replaceChildren(
+      ...stores.map((store) => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "menu-panel-item menu-filter-type";
+        row.setAttribute("role", "menuitemcheckbox");
+        row.dataset.store = store;
+        row.innerHTML = `${iconSvg("typeCheck")}<span class="menu-panel-label">${STORE_NAMES[store] ?? store}<span class="menu-panel-count"> (${counts.get(store)})</span></span>`;
+        return row;
+      }),
+    );
+    sync();
+  }
+
+  function sync() {
+    for (const [i, button] of sortButtons.entries()) {
+      button.setAttribute(
+        "aria-pressed",
+        String(LIBRARY_SORTS[i].id === shelf.sort),
+      );
+    }
+    for (const row of list.querySelectorAll("[data-store]")) {
+      row.setAttribute("aria-checked", String(shelf.hasStore(row.dataset.store)));
+    }
+    clearAll.disabled = shelf.storeCount === 0;
+    storeBadge.hidden = shelf.storeCount === 0;
+    storeBadge.textContent = String(shelf.storeCount);
+    const label = shelf.storeCount
+      ? `Store, ${shelf.storeCount} selected`
+      : "Store";
+    storeButton.setAttribute("aria-label", label);
+    storeButton.title = label;
+  }
+
+  const closeStore = () => {
+    if (!panel.classList.contains("is-open")) return;
+    panel.classList.remove("is-open");
+    storeButton.setAttribute("aria-expanded", "false");
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
+  };
+
+  const onList = (event) => {
+    const row = event.target.closest("[data-store]");
+    if (row) shelf.toggleStore(row.dataset.store);
+  };
+  const onClearAll = (event) => {
+    shelf.clearStores();
+    // A disabled button loses focus; keep keyboard users in the menu.
+    if (event.detail === 0) list.querySelector("button")?.focus();
+  };
+  list.addEventListener("click", onList);
+  clearAll.addEventListener("click", onClearAll);
+  const offShelf = shelf.on("change", sync);
+  sync();
+
+  let current = view;
+  const viewListeners = new Set();
+  const isShown = () =>
+    current === "library" && !search.active && !game.isOpen;
+  const onChange = (fn) => {
+    const run = () => {
+      if (!isShown()) closeStore();
+      fn();
+    };
+    viewListeners.add(run);
+    const offs = [
+      search.on("enter", run),
+      search.on("exit", run),
+      game.on("open", run),
+      game.on("close", run),
+    ];
+    return () => {
+      viewListeners.delete(run);
+      offs.forEach((off) => off());
+    };
+  };
+
+  const cleanups = [
+    wirePullDown(panel, storeButton, {
+      keepOpen: true,
+      onOpen: () => {
+        renderStores();
+        // The menu's right edge lines up with the Store button's.
+        stage.style.setProperty(
+          "--store-right",
+          `${stage.getBoundingClientRect().right - storeButton.getBoundingClientRect().right}px`,
+        );
+      },
+    }),
+    wireLibraryBar({
+      bar,
+      items,
+      buttons,
+      game,
+      isShown,
+      on: onChange,
+      onCompact: closeStore,
+    }),
+    () => {
+      list.removeEventListener("click", onList);
+      clearAll.removeEventListener("click", onClearAll);
+      offShelf();
+    },
+  ];
+
+  return {
+    bar,
+    panel,
+    fitButtons,
+    setView(next) {
+      current = next;
+      viewListeners.forEach((fn) => fn());
+    },
+    cleanup: () => cleanups.forEach((fn) => fn()),
+  };
+}
+
 // Slides the Back circle in and out with --back-t (0 hidden, 1 shown) on the
 // stage, driven by the same kind of spring as the search pill. Clicking it
 // closes the game page if one is open, otherwise leaves search mode. It shows
@@ -883,13 +1244,18 @@ function wireBack({ stage, circle, button, search, game }) {
     onUpdate: (v) => stage.style.setProperty("--back-t", v.toFixed(4)),
     onRest: (target) => {
       if (target === 0) stage.classList.remove("is-back-active");
+      // The view toggle is fully off-screen: drop its lens.
+      else stage.classList.add("is-back-settled");
     },
   });
 
   function show(visible) {
     if (visible) stage.classList.add("is-back-active");
-    else if (circle.contains(document.activeElement)) {
-      document.activeElement.blur();
+    else {
+      stage.classList.remove("is-back-settled");
+      if (circle.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
     }
     spring.to(visible ? 1 : 0, { instant: reducedMotion() });
   }
@@ -1190,7 +1556,15 @@ function wirePullDown(
   };
 }
 
-export async function mountMenu({ search, filter, game }) {
+export async function mountMenu({
+  search,
+  filter,
+  game,
+  library,
+  shelf,
+  view,
+  onView,
+}) {
   if (document.getElementById("app-menu-stage")) return;
 
   const nav = document.createElement("nav");
@@ -1244,11 +1618,31 @@ export async function mountMenu({ search, filter, game }) {
   } = buildFilterPanel();
   bar.append(filterWrap, searchPill, nav);
   const { circle: backCircle, button: backButton } = buildBackButton();
+  const viewToggle = buildViewToggle(view);
   const { bar: bottomBar, buttons: bottomButtons } = buildBottomBar(
     BAR_ITEMS,
     iconSvg,
   );
-  stage.append(backCircle, bar, bottomBar, panel, filterPanel, filterSub);
+  const libraryBar = mountLibraryBar({
+    stage,
+    shelf,
+    library,
+    search,
+    game,
+    view,
+  });
+  stage.append(
+    viewToggle,
+    backCircle,
+    bar,
+    bottomBar,
+    libraryBar.bar,
+    panel,
+    filterPanel,
+    filterSub,
+    libraryBar.panel,
+  );
+  libraryBar.fitButtons();
   // The Customize drawer covers the page, so it is its own fixed box after
   // the stage (customize.css), with circles built like the Back circle.
   const customizeParts = buildCustomize(buildCircleButton, iconSvg);
@@ -1287,10 +1681,15 @@ export async function mountMenu({ search, filter, game }) {
   );
   cleanups.push(
     wireBack({ stage, circle: backCircle, button: backButton, search, game }),
+    wireViewToggle(viewToggle, (next) => {
+      onView?.(next);
+      libraryBar.setView(next);
+    }),
+    libraryBar.cleanup,
+    wireViewSwipe(viewToggle, { search, game }),
   );
   cleanups.push(
     wireBottomBar({
-      stage,
       bar: bottomBar,
       items: BAR_ITEMS,
       buttons: bottomButtons,
@@ -1343,7 +1742,19 @@ export async function mountMenu({ search, filter, game }) {
       }),
       liquidGL({
         ...GLASS_CONFIG,
+        target: "#app-views",
+        content: false,
+        zIndex: 1,
+      }),
+      liquidGL({
+        ...GLASS_CONFIG,
         target: "#app-bottom",
+        content: false,
+        zIndex: 1,
+      }),
+      liquidGL({
+        ...GLASS_CONFIG,
+        target: "#app-library-bar",
         content: false,
         zIndex: 1,
       }),
@@ -1400,6 +1811,12 @@ export async function mountMenu({ search, filter, game }) {
       liquidGL({
         ...GLASS_CONFIG,
         target: "#app-filter-panel",
+        content: false,
+        zIndex: 3,
+      }),
+      liquidGL({
+        ...GLASS_CONFIG,
+        target: "#app-store-panel",
         content: false,
         zIndex: 3,
       }),

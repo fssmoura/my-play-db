@@ -37,6 +37,12 @@ export function createPageSwitcher(container) {
     if (previous) display(previous);
   }
 
+  // Swap to a sibling page (Home and Library) without remembering the one
+  // left, so back() from a page opened over it returns to the new one.
+  function swap(name) {
+    if (pages.has(name)) display(name);
+  }
+
   // Set as the element's own opacity, not a custom property: those are
   // inherited, so changing one restyles everything in the content each frame.
   function setCovered(t) {
@@ -49,6 +55,7 @@ export function createPageSwitcher(container) {
     setCovered,
     show,
     back,
+    swap,
     get current() {
       return current;
     },

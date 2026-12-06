@@ -1,7 +1,8 @@
 // The owner's library: every game in `player_games`, one entry per IGDB game
 // (the same game on two stores is one entry), most recently played first, in
-// the shape search results use. No DOM. Used by search's In Library filter,
-// the results page's In Library pill and the game page's store marks.
+// the shape search results use. No DOM. Used by the home screen's Library
+// view, search's In Library filter, the results page's In Library pill and
+// the game page's store marks.
 //
 // Events: "change" (the list was loaded or reloaded).
 import { supabase } from "/js/supabase.js";
@@ -10,11 +11,12 @@ import { fromDbRow } from "/js/games-cache.js";
 import { matchScore, rankGames } from "/js/ranking.js";
 
 // Cards and ranking need no platforms or release-date list, which are most of
-// the weight; the card's year comes from first_release_date. One achievement
-// per copy (at most) says whether it has a list, without loading it.
+// the weight; the card's year comes from first_release_date. Each copy's
+// achievement counts (all, and unlocked) say whether it has a list and how
+// complete it is, without loading the list.
 const COLUMNS =
-  "igdb_id, platform, version, last_played, games(id, name, slug, game_type, first_release_date, " +
-  "cover, alternative_names, popularity, hypes, rating_count), achievements(owned_game_id)";
+  "igdb_id, platform, version, playtime, last_played, meta, games(id, name, slug, game_type, first_release_date, " +
+  "cover, alternative_names, popularity, hypes, rating_count), achievements(count), unlocked:achievements(count), platinum:achievements(count)";
 const PAGE = 1000;
 // load() is called on every search; anything younger is reused.
 const FRESH_MS = 60_000;
@@ -26,7 +28,9 @@ async function fetchRows() {
       .from("player_games")
       .select(COLUMNS)
       .not("igdb_id", "is", null)
-      .limit(1, { referencedTable: "achievements" })
+      .not("unlocked.unlocked_at", "is", null)
+      .eq("platinum.tier", "platinum")
+      .not("platinum.unlocked_at", "is", null)
       .order("id")
       .range(from, from + PAGE - 1);
     if (error) throw error;
@@ -35,16 +39,61 @@ async function fetchRows() {
   }
 }
 
+const total = (row) => row.achievements?.[0]?.count ?? 0;
+
+// The store a copy belongs to: PC copies by their launcher (version), others
+// by platform. Same rule as the lab.
+const storeOf = (row) =>
+  row.platform === "pc" ? (row.version ?? "unknown") : row.platform;
+
 // Latest play across every store copy of a game; never-played games go last,
-// alphabetically.
+// alphabetically. Each game also carries, for the Library view:
+// - playtime (seconds, summed over copies, null if no store reports one) and
+//   lastPlayed (the latest ISO date, or null);
+// - stores, where it is held ("unknown" only when no known store has it);
+// - completion, unlocked / total achievements of its most complete copy
+//   (null when no copy has a list, or the store hides this player's progress),
+//   and that copy's trophies ({ earned, total }, or null);
+// - platinum, whether any copy's platinum trophy is earned.
 function toList(rows) {
   const byGame = new Map();
   for (const row of rows) {
     if (!row.games) continue;
     const played = row.last_played ? Date.parse(row.last_played) : 0;
-    const held = byGame.get(row.igdb_id);
-    if (!held) byGame.set(row.igdb_id, { game: fromDbRow(row.games), played });
-    else if (played > held.played) held.played = played;
+    let held = byGame.get(row.igdb_id);
+    if (!held) {
+      held = { game: fromDbRow(row.games), played: 0 };
+      held.game.playtime = null;
+      held.game.lastPlayed = null;
+      held.game.stores = [];
+      held.game.completion = null;
+      held.game.trophies = null;
+      held.game.platinum = false;
+      byGame.set(row.igdb_id, held);
+    }
+    if (row.platinum?.[0]?.count) held.game.platinum = true;
+    const store = storeOf(row);
+    if (!held.game.stores.includes(store)) held.game.stores.push(store);
+    if (total(row) && !row.meta?.progress_hidden) {
+      const earned = row.unlocked?.[0]?.count ?? 0;
+      const done = earned / total(row);
+      if (held.game.completion == null || done > held.game.completion) {
+        held.game.completion = done;
+        held.game.trophies = { earned, total: total(row) };
+      }
+    }
+    if (played > held.played) {
+      held.played = played;
+      held.game.lastPlayed = row.last_played;
+    }
+    if (row.playtime != null) {
+      held.game.playtime = (held.game.playtime ?? 0) + Number(row.playtime);
+    }
+  }
+  for (const { game } of byGame.values()) {
+    if (game.stores.length > 1) {
+      game.stores = game.stores.filter((store) => store !== "unknown");
+    }
   }
   return [...byGame.values()]
     .sort(
@@ -57,11 +106,12 @@ function toList(rows) {
 // achievements }], achievements being whether its list is stored.
 function toCopies(rows) {
   const byGame = new Map();
-  for (const { igdb_id, platform, version, achievements } of rows) {
+  for (const row of rows) {
+    const { igdb_id, platform, version } = row;
     if (!byGame.has(igdb_id)) byGame.set(igdb_id, []);
     byGame
       .get(igdb_id)
-      .push({ platform, version, achievements: !!achievements?.length });
+      .push({ platform, version, achievements: total(row) > 0 });
   }
   return byGame;
 }
@@ -100,7 +150,7 @@ export function createLibrary() {
   }
 
   // Asks every store for new games and play times (/api/library-sync, which
-  // skips a store synced in the last 15 minutes, 1 with `force`), then
+  // skips a store synced in the last 30 minutes, 1 with `force`), then
   // reloads the list. Emits "syncstart", "syncprogress" (0-1) and "syncend";
   // a failure just leaves what is held. A call while one runs joins it.
   //

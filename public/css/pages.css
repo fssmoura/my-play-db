@@ -189,6 +189,44 @@
   line-height: 14px;
 }
 
+/* Library cards: playtime · last played, then completion (· Platinum), each
+   value led by a small icon. A long date trims rather than wraps. */
+.result-meta.is-play {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.result-play {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.result-play-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-play-dot {
+  flex: none;
+}
+
+.result-play svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+}
+
+/* An earned platinum: the trophy in PlayStation's platinum blue. */
+.result-play.is-platinum svg {
+  fill: #9cc3ea;
+}
+
 /* A cover fills the tile (object-fit: cover trims IGDB covers slightly). */
 .result-cover img {
   display: block;

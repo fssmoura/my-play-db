@@ -25,9 +25,6 @@
   /* Text size shared by the pull-down labels and the search field, so they
      cannot drift apart. Unitless (px) so the iOS fix below can do sums with it. */
   --menu-font-px: 14;
-  /* Bottom toolbar (bottom-bar.js): 1 expanded, 0 compact; and how far the game sheet is open. */
-  --bar-t: 1;
-  --bar-show: 0;
 }
 
 /* Holds the search pill and the main pill side by side, anchored top-right. */
@@ -68,6 +65,29 @@
 
 .menu-stage.is-back-active .menu-back {
   display: flex;
+}
+
+/* The Home | Library toggle, top left. Back takes its place: as Back slides
+   in with --back-t this slides out off-screen left, and once Back has settled
+   it is display: none so its lens isn't drawn. */
+.menu.menu-views {
+  position: absolute;
+  top: 25px;
+  left: calc(25px - 121px * var(--back-t));
+}
+
+.menu-stage.is-back-settled .menu-views {
+  display: none;
+}
+
+/* The chosen view is full white; the other stays dimmed. */
+.menu-views .menu-item[aria-pressed="false"] {
+  opacity: 0.5;
+}
+
+.menu-views .menu-item[aria-pressed="true"] {
+  color: var(--white);
+  opacity: 1;
 }
 
 /* The filter circle sits immediately left of the search pill and grows out
@@ -669,14 +689,17 @@ button.menu-panel-item {
   }
 }
 
-/* ---------- bottom toolbar (game page; see public/js/bottom-bar.js) ----------
-   A third glass pill, floating bottom centre over the game sheet. Two looks
-   joined by --bar-t (1 expanded: icon over label, 0 compact: small icon only);
-   --bar-show (0..1) is its entrance: its own spring starts once the sheet has
-   settled and loading has ended (never more than the sheet's progress, so it
-   leaves with the sheet). Size is plain arithmetic on those two numbers because liquidGL forces
-   transition: none and follows the element's box every frame. */
+/* ---------- bottom toolbars (game page and Library; see bottom-bar.js) ----------
+   Glass pills floating bottom centre. Two looks joined by --bar-t (1
+   expanded: icon over label, 0 compact: small icon only); --bar-show (0..1)
+   is its entrance (the game page's starts once the sheet has settled and
+   loading has ended, never more than the sheet's progress, so it leaves with
+   the sheet). Both are set on the bar by bottom-bar.js. Size is plain
+   arithmetic on those two numbers because liquidGL forces transition: none
+   and follows the element's box every frame. */
 .menu.menu-bottom {
+  --bar-t: 1;
+  --bar-show: 0;
   position: absolute;
   left: 0;
   right: 0;
@@ -685,13 +708,13 @@ button.menu-panel-item {
     25px + env(safe-area-inset-bottom, 0px) - 100px * (1 - var(--bar-show))
   );
   display: none;
-  width: calc(8px + (44px + 56px * var(--bar-t)) * var(--bar-n));
+  width: calc(8px + (44px + (var(--bar-item, 100px) - 44px) * var(--bar-t)) * var(--bar-n));
   height: calc(44px + 14px * var(--bar-t));
   border-radius: calc(22px + 7px * var(--bar-t));
   opacity: var(--bar-show);
 }
 
-.menu-stage.is-bar-active .menu-bottom {
+.menu-bottom.is-active {
   display: flex;
 }
 
@@ -702,7 +725,7 @@ button.menu-panel-item {
 .menu .menu-bottom-item {
   flex-direction: column;
   gap: calc(3px * var(--bar-t));
-  width: calc(44px + 56px * var(--bar-t));
+  width: calc(44px + (var(--bar-item, 100px) - 44px) * var(--bar-t));
   height: 100%;
   border-radius: calc(22px + 7px * var(--bar-t));
   font: inherit;
@@ -723,4 +746,78 @@ button.menu-panel-item {
   overflow: hidden;
   opacity: min(1, var(--bar-t));
   text-shadow: 0 0 4px rgba(0, 0, 0, 0.35);
+}
+
+/* Library bar: each button as wide as its label (menu.js sets --bar-item per
+   button), so the bar fits its contents rather than n equal widths. The
+   chosen sort is full white, the others and Store dimmed (like the Home |
+   Library toggle). */
+#app-library-bar {
+  width: fit-content;
+  padding: 0 calc(4px + 8px * var(--bar-t));
+}
+
+#app-library-bar .menu-bottom-item {
+  overflow: visible;
+}
+
+.menu-bottom .menu-bottom-item[aria-pressed="false"] {
+  opacity: 0.5;
+}
+
+.menu-bottom .menu-bottom-item[aria-pressed="true"] {
+  color: var(--white);
+}
+
+/* Store dims its icon and label, not the button, so its badge stays bright. */
+.menu-bottom-item[data-item="store"] > .menu-icon,
+.menu-bottom-item[data-item="store"] > .menu-bottom-label {
+  opacity: 0.5;
+}
+
+/* Sets Store apart from the sorts. */
+.menu-bottom-divider {
+  flex: none;
+  width: 1px;
+  height: calc(20px + 10px * var(--bar-t));
+  margin: 0 calc(2px + 4px * var(--bar-t));
+  background: rgba(244, 244, 244, 0.14);
+}
+
+/* How many stores are chosen, at the Store icon's top-right corner, like the
+   search filter's badge; hidden when none are. */
+.menu-bottom-badge {
+  position: absolute;
+  top: calc(5px + 2px * var(--bar-t));
+  left: calc(50% + 4px + 2px * var(--bar-t));
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--black);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.menu-bottom-badge[hidden] {
+  display: none;
+}
+
+/* The Store menu opens upward, its bottom 8px above the Library bar; menu.js
+   lines its right edge up with the Store button's (--store-right) on open. */
+.menu-panel.menu-store-panel {
+  top: auto;
+  left: auto;
+  bottom: calc(25px + 58px + 8px + env(safe-area-inset-bottom, 0px));
+  right: var(--store-right, 25px);
+  min-width: 200px;
+}
+
+.menu-store-panel .menu-panel-scroll {
+  max-height: calc(100dvh - 91px - 77px - 36px - 13px);
 }

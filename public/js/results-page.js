@@ -101,10 +101,88 @@ function cardText(game) {
   };
 }
 
+const CLOCK =
+  '<path d="M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10s10-4.49 10-10S17.51 2 12 2m1 10c0 .36-.19.69-.5.87l-5.2 3l-1-1.73l4.7-2.71V6.01h2v6Z" />';
+const TROPHY =
+  '<path d="M7 21v-2h4v-3.1q-1.225-.275-2.187-1.037T7.4 12.95q-1.875-.225-3.137-1.637T3 8V7q0-.825.588-1.412T5 5h2V3h10v2h2q.825 0 1.413.588T21 7v1q0 1.9-1.263 3.313T16.6 12.95q-.45 1.15-1.412 1.913T13 15.9V19h4v2zm0-10.2V7H5v1q0 .95.55 1.713T7 10.8m10 0q.9-.325 1.45-1.088T19 8V7h-2z" />';
+
+// Completion as a whole percentage, rounded down so only a full list says
+// 100%; "–" when no store copy has a list.
+function completionText(completion) {
+  if (completion == null) return "–";
+  return `${Math.floor(completion * 100)}%`;
+}
+
+// Playtime from seconds: "0h" when no store reports any, "38s", "37 min",
+// then hours to one decimal ("14.6h", "34h").
+function playtimeText(seconds) {
+  if (!seconds) return "0h";
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  const hours = Math.round(seconds / 360) / 10;
+  return `${hours}h`;
+}
+
+// Last played: "Never", "Today", "Yesterday", "Nov 25" this year, else
+// "Apr 27, 2022".
+function lastPlayedText(iso, now = new Date()) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return "Never";
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(now) - day(date)) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
+// The library card's two lines in place of "type · year": clock playtime ·
+// last played, then trophy earned/total · percentage (the trophy in platinum
+// colour once a platinum is earned; a lone "–" with no list).
+function setPlayLines(metaLine, game) {
+  const time = playtimeText(game.playtime);
+  const last = lastPlayedText(game.lastPlayed);
+  const { trophies, platinum } = game;
+  const won = trophies
+    ? [`${trophies.earned}/${trophies.total}`, completionText(game.completion)]
+    : ["–"];
+  const key = `${time}|${last}|${won.join("|")}|${platinum}`;
+  if (metaLine.dataset.play === key) return;
+  metaLine.dataset.play = key;
+  metaLine.classList.add("is-play");
+  metaLine.innerHTML = "";
+  for (const [icon, parts, extra] of [
+    [CLOCK, [time, last], ""],
+    [TROPHY, won, platinum ? " is-platinum" : ""],
+  ]) {
+    const line = document.createElement("span");
+    line.className = `result-play${extra}`;
+    line.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+    parts.forEach((text, i) => {
+      if (i > 0) {
+        const dot = document.createElement("span");
+        dot.className = "result-play-dot";
+        dot.textContent = "·";
+        line.append(dot);
+      }
+      const label = document.createElement("span");
+      label.className = "result-play-text";
+      label.textContent = text;
+      line.append(label);
+    });
+    if (extra) line.title = "Platinum earned";
+    metaLine.append(line);
+  }
+}
+
 // One card: a cover tile, then title, then "type · year", and an invisible
 // button over the whole card that opens the game page (a real button, so Tab,
 // Enter and Space work). The card carries its game id.
-export function renderCard(game, owned = false) {
+export function renderCard(game, owned = false, play = false) {
   const card = document.createElement("li");
   card.className = "result-card";
   card.dataset.id = String(game.id);
@@ -121,7 +199,7 @@ export function renderCard(game, owned = false) {
   open.type = "button";
   open.className = "result-open";
   card.append(art, name, meta, open);
-  updateCard(card, game, owned);
+  updateCard(card, game, owned, play);
   return card;
 }
 
@@ -140,7 +218,7 @@ function setOwned(art, owned) {
   }
 }
 
-function updateCard(card, game, owned) {
+function updateCard(card, game, owned, play = false) {
   const { title, meta } = cardText(game);
   const [art, name, metaLine, open] = card.children;
   const label = owned ? `${title}, in library` : title;
@@ -149,7 +227,8 @@ function updateCard(card, game, owned) {
   }
   const text = name.firstElementChild;
   if (text.textContent !== title) text.textContent = title;
-  if (metaLine.textContent !== meta) metaLine.textContent = meta;
+  if (play) setPlayLines(metaLine, game);
+  else if (metaLine.textContent !== meta) metaLine.textContent = meta;
   setCover(card, art, game.cover?.url);
   setOwned(art, owned);
 }
@@ -171,8 +250,15 @@ export function renderSkeletonCard() {
 
 // Makes the list hold exactly these games, in this order, followed by `pending`
 // skeletons. Cards already there (matched by id) are moved, not rebuilt.
-// `isOwned(id)` says which get the In Library pill.
-export function syncCards(list, games, pending = 0, isOwned = () => false) {
+// `isOwned(id)` says which get the In Library pill; `play` swaps "type · year"
+// for the playtime and last-played lines (the Library view).
+export function syncCards(
+  list,
+  games,
+  pending = 0,
+  isOwned = () => false,
+  play = false,
+) {
   const existing = new Map();
   const skeletons = [];
   for (const node of [...list.children]) {
@@ -187,9 +273,9 @@ export function syncCards(list, games, pending = 0, isOwned = () => false) {
     let node = existing.get(id);
     if (node) {
       existing.delete(id);
-      updateCard(node, game, isOwned(game.id));
+      updateCard(node, game, isOwned(game.id), play);
     } else {
-      node = renderCard(game, isOwned(game.id));
+      node = renderCard(game, isOwned(game.id), play);
     }
     // Position in the list, for the staggered entrance.
     const i = String(Math.min(index++, ENTER_STAGGER_CARDS));
@@ -319,7 +405,8 @@ function titleMarquee(list) {
 
 // `session` is a search session (see search-session.js): { status, visible,
 // generation, on("change") }. Nothing here knows how results are found.
-export function createResultsPage(session, { onOpen, isOwned } = {}) {
+// `play` shows playtime and last played under each card (the Library view).
+export function createResultsPage(session, { onOpen, isOwned, play } = {}) {
   const element = document.createElement("section");
   element.className = "results";
   element.setAttribute("aria-label", "Results");
@@ -390,13 +477,13 @@ export function createResultsPage(session, { onOpen, isOwned } = {}) {
       showMessage("Couldn't search. Try again.");
     } else if (status === "partial") {
       // The real answer is still coming: the rest of the grid is skeletons.
-      syncCards(list, shown, TRAILING, isOwned);
+      syncCards(list, shown, TRAILING, isOwned, play);
     } else if (!visible.length) {
       syncCards(list, []);
       showMessage("No results");
     } else {
       const remaining = visible.length - shown.length;
-      syncCards(list, shown, Math.min(TRAILING, remaining), isOwned);
+      syncCards(list, shown, Math.min(TRAILING, remaining), isOwned, play);
       observeTrailing();
       note.hidden = !session.failed;
     }

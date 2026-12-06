@@ -77,6 +77,34 @@ Rules a redesign must keep, with the HIG reason where there is one.
   before. With In Library ticked the library shows instead.
 - Focus rings are keyboard-only: a mouse or touch user never sees one.
 
+**Home and Library**
+
+- Home has two views, Home and Library, switched by a two-icon glass pill at
+  the top left (Home chosen at first, the chosen one full white). Back takes
+  its place while search or a game page is open, and closing those returns
+  to whichever view was chosen. A quick sideways swipe also switches (left
+  to Library, right to Home), only with nothing on top.
+- The Library view is the owned games as the same card grid as search
+  results (most recently played first, without the In Library pill, since
+  every card would have it). Under each title, instead of "type · year", two
+  lines. First a clock with the playtime ("0h" when no store reports any, "38s",
+  "37 min", "14.6h") then the last played date, no icon ("Never",
+  "Today", "Yesterday", "Nov 25" this year, "Apr 27, 2022" before),
+  joined by a centred dot. Then a trophy with earned/total · percentage
+  ("42/50 · 84%", a lone "–" with no list); the trophy turns platinum blue
+  once a platinum is earned. Its
+  address is `/?view=library`, plus `&sort=name`, `playtime` or `completion`
+  when not on the default sort; Home is `/`. Home is blank for now.
+- The Library view has its own bottom toolbar, rising from the bottom and
+  shrinking and expanding exactly like the game page's. Each button is as
+  wide as its label. Four sorts act as one
+  choice (Recent, Playtime, Completion, By Name; the chosen one white, the
+  others dimmed), then a divider and Store (dimmed, with a white count badge
+  when stores are chosen), which opens a checklist of the stores held, with
+  game counts, upward above the bar, plus Clear all. None ticked means every
+  store. Completion uses each game's best store copy, with an earned platinum
+  first among equals, then the most recently played. The store choice resets on reload.
+
 **Results**
 
 - Cards appear as they load, cached ones first, and stay put as IGDB results
@@ -282,7 +310,7 @@ Google button also keeps Google's official dark-theme colours.
 ## Glass
 
 Liquid glass is for the navigation/controls layer only (the top-right pill
-menu and its pull-downs, the Back circle, the search pill, the filter circle,
+menu and its pull-downs, the Home | Library toggle, the Back circle, the search pill, the filter circle,
 panel and By Type submenu, the game page's bottom toolbar, the sync pill, and the Customize
 drawer's Back, search, Reset, Save, tab pill and full-screen X), never for content
 such as the sign-in form. Apple
