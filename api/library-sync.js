@@ -9,7 +9,7 @@ const { updateEa } = require("./_ea-update");
 const { ensureFreshAccess } = require("./_platform-refresh");
 
 // Runs the platform updaters. Each platform is independent: its own lock,
-// its own 15-minute rule, and one failing never stops another.
+// its own 30-minute rule, and one failing never stops another.
 //
 // POST (signed in), optional { force: true }: every platform, in parallel,
 // streamed as JSON lines:
@@ -18,7 +18,7 @@ const { ensureFreshAccess } = require("./_platform-refresh");
 //   {"platform": "steam", "finished": true}        as each one ends
 //   {"done": true, "platforms": {steam: outcome, epic: outcome}}  at the end
 // where an outcome is {result} | {skipped, last_finished_at, result} |
-// {busy} | {error}. force shortens the 15-minute rule to one minute, and never
+// {busy} | {error}. force shortens the 30-minute rule to one minute, and never
 // skips the lock.
 //
 // GET (Vercel cron, Authorization: Bearer CRON_SECRET), optional
@@ -27,7 +27,7 @@ const { ensureFreshAccess } = require("./_platform-refresh");
 // platform whose access outlives no run (PSN, Xbox: one hour; EA: four)
 // asks it, through ensureFreshAccess, to renew before starting.
 
-const MIN_GAP_MS = 15 * 60 * 1000;
+const MIN_GAP_MS = 30 * 60 * 1000;
 // force (pull to refresh) still waits this long, so repeated pulls don't
 // hammer the stores.
 const FORCE_GAP_MS = 60 * 1000;
@@ -119,7 +119,7 @@ async function runPlatform({ db, platform, force, started, log }) {
     console.error(`library-sync ${platform} failed:`, error);
   } finally {
     // A failure is kept in last_result so it shows, but doesn't count as a
-    // finished run, so the next one isn't held back by the 15-minute rule.
+    // finished run, so the next one isn't held back by the 30-minute rule.
     await db.update("library_sync", `platform=eq.${platform}`, {
       running_since: null,
       ...(result
