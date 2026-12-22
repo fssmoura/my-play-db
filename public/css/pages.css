@@ -17,6 +17,28 @@
   min-height: 100dvh;
 }
 
+/* Sliding between Home and Library (pages.js slide()): the page being left is
+   taken out of the flow and held where it was on screen while the new page
+   scrolls to its top; neither may widen the window mid-slide. */
+#app-content.is-sliding:not(.is-frozen) {
+  position: relative;
+  overflow-x: clip;
+}
+
+/* Sideways drags in the content belong to the Home/Library swipe (menu.js),
+   so the browser never starts a scroll under a finger that's dragging. */
+#app-content {
+  touch-action: pan-y pinch-zoom;
+}
+
+.page.is-leaving {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
 /* Results: a grid of cover cards. Content starts below the fixed top bar
    (25px + 44px + breathing room) and scrolls behind it. */
 .results {

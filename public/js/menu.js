@@ -418,50 +418,91 @@ function wireViewToggle(pill, onView) {
   return () => pill.removeEventListener("click", onClick);
 }
 
-// A quick sideways swipe on home moves to the neighbouring view, as if its
-// toggle button were tapped: left goes to Library, right back to Home. Only
-// with nothing on top (search, a game, an open menu), only clearly sideways,
-// and not from the screen's left edge (the browser's own back swipe).
-const SWIPE_MIN = 60;
-const SWIPE_MS = 600;
+// A sideways swipe on home drags the neighbouring view in under the finger:
+// left brings Library, right brings Home back. Let go past halfway, or with a
+// flick, and it goes the rest of the way as if its toggle button were tapped;
+// otherwise it springs back. Only with nothing on top (search, a game, an
+// open menu), only clearly sideways, and not from the screen's left edge (the
+// browser's own back swipe). onDrag(view) is pages.drag.
+const SWIPE_SLOP = 10;
+const SWIPE_FLICK = 0.4; // px per ms
 const EDGE = 20;
 
-function wireViewSwipe(pill, { search, game }) {
+function wireViewSwipe(pill, { search, game, onDrag }) {
   let start = null;
+  let moving = null;
+  let last = null;
+  let speed = 0;
   const onStart = (event) => {
     start = null;
-    if (event.touches.length !== 1) return;
+    if (moving || event.touches.length !== 1) return;
     if (search.active || game.isOpen || document.querySelector(".is-open")) {
       return;
     }
     if (event.target.closest?.("input, textarea")) return;
     const { clientX: x, clientY: y } = event.touches[0];
     if (x < EDGE) return;
-    start = { x, y, at: event.timeStamp };
+    start = { x, y };
+    last = { x, at: event.timeStamp };
+    speed = 0;
+  };
+  const onMove = (event) => {
+    if (!start) return;
+    if (event.touches.length !== 1) {
+      onCancel();
+      return;
+    }
+    const { clientX: x, clientY: y } = event.touches[0];
+    const dx = x - start.x;
+    const dy = y - start.y;
+    if (!moving) {
+      if (Math.abs(dx) < SWIPE_SLOP && Math.abs(dy) < SWIPE_SLOP) return;
+      const buttons = [...pill.querySelectorAll("[data-view]")];
+      const at = buttons.findIndex(
+        (b) => b.getAttribute("aria-pressed") === "true",
+      );
+      const button = buttons[at + (dx < 0 ? 1 : -1)];
+      const control =
+        Math.abs(dx) >= 1.5 * Math.abs(dy) && button
+          ? onDrag?.(button.dataset.view)
+          : null;
+      if (!control) {
+        start = null;
+        return;
+      }
+      moving = { button, control, sign: dx < 0 ? -1 : 1, x };
+    }
+    if (event.cancelable) event.preventDefault();
+    const elapsed = event.timeStamp - last.at;
+    if (elapsed > 0) speed = (x - last.x) / elapsed;
+    last = { x, at: event.timeStamp };
+    moving.control.move(((x - moving.x) * moving.sign) / window.innerWidth);
   };
   const onEnd = (event) => {
-    if (!start) return;
-    const { clientX, clientY } = event.changedTouches[0];
-    const dx = clientX - start.x;
-    const dy = clientY - start.y;
-    const quick = event.timeStamp - start.at < SWIPE_MS;
     start = null;
-    if (!quick || Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < 1.5 * Math.abs(dy))
-      return;
-    const buttons = [...pill.querySelectorAll("[data-view]")];
-    const at = buttons.findIndex(
-      (b) => b.getAttribute("aria-pressed") === "true",
-    );
-    buttons[at + (dx < 0 ? 1 : -1)]?.click();
+    if (!moving) return;
+    const { button, control, sign, x } = moving;
+    moving = null;
+    const { clientX } = event.changedTouches[0];
+    const progress = ((clientX - x) * sign) / window.innerWidth;
+    const flick = event.timeStamp - last.at < 100 ? speed * sign : 0;
+    const keep =
+      flick > SWIPE_FLICK || (flick > -SWIPE_FLICK && progress > 0.5);
+    control.release(keep);
+    if (keep) button.click();
   };
-  const onCancel = () => {
+  function onCancel() {
     start = null;
-  };
+    moving?.control.release(false);
+    moving = null;
+  }
   document.addEventListener("touchstart", onStart, { passive: true });
+  document.addEventListener("touchmove", onMove, { passive: false });
   document.addEventListener("touchend", onEnd, { passive: true });
   document.addEventListener("touchcancel", onCancel, { passive: true });
   return () => {
     document.removeEventListener("touchstart", onStart);
+    document.removeEventListener("touchmove", onMove);
     document.removeEventListener("touchend", onEnd);
     document.removeEventListener("touchcancel", onCancel);
   };
@@ -1564,6 +1605,7 @@ export async function mountMenu({
   shelf,
   view,
   onView,
+  onViewDrag,
 }) {
   if (document.getElementById("app-menu-stage")) return;
 
@@ -1686,7 +1728,7 @@ export async function mountMenu({
       libraryBar.setView(next);
     }),
     libraryBar.cleanup,
-    wireViewSwipe(viewToggle, { search, game }),
+    wireViewSwipe(viewToggle, { search, game, onDrag: onViewDrag }),
   );
   cleanups.push(
     wireBottomBar({

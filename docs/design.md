@@ -82,8 +82,11 @@ Rules a redesign must keep, with the HIG reason where there is one.
 - Home has two views, Home and Library, switched by a two-icon glass pill at
   the top left (Home chosen at first, the chosen one full white). Back takes
   its place while search or a game page is open, and closing those returns
-  to whichever view was chosen. A quick sideways swipe also switches (left
-  to Library, right to Home), only with nothing on top.
+  to whichever view was chosen. Switching slides the views sideways (Library
+  sits to the right of Home; no slide with reduced motion). A sideways swipe
+  drags the other view in under the finger; letting go past halfway, or with
+  a flick, switches, otherwise it springs back (left to Library, right to
+  Home), only with nothing on top.
 - The Library view is the owned games as the same card grid as search
   results (most recently played first, without the In Library pill, since
   every card would have it). Under each title, instead of "type · year", two

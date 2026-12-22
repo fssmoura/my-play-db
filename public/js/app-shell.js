@@ -351,10 +351,11 @@ export function mountApp() {
     view,
     onView: (next) => {
       view = next;
-      pages.swap(next);
+      pages.swap(next, { animate: true });
       window.scrollTo(0, 0);
       history.replaceState(history.state, "", homeUrl());
     },
+    onViewDrag: (next) => pages.drag(next),
   });
   // A new sort shows in the address while home is what's on screen (the
   // toolbar only shows then).
