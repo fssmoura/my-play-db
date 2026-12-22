@@ -114,9 +114,13 @@ Rules a redesign must keep, with the HIG reason where there is one.
   merge in. More load as you scroll.
 - A card is the cover plus title and a dimmer "type - year" line. A game with
   no cover gets a quiet placeholder, not an empty hole.
-- A cut-off title, hovered with a mouse, scrolls after a short wait to show
-  the rest, rests, fades and starts over; leaving fades it back to the start.
-  Not on touch, and off under reduced motion.
+- A title too long for its card ends in a soft fade rather than "…". Hovered
+  with a mouse, it scrolls after a short wait until its end shows, rests,
+  dissolves back to the start and goes again; leaving dissolves it back. On
+  touch (no hover) every cut-off title on screen does this by itself after a
+  short delay. The fade edge stays the same moving or still, so starting and
+  stopping never flicker. Every title moves at the same slow pace, easing in
+  and out, so a longer one just takes longer. Off under reduced motion.
 - Empty and error states are one short dim line, no illustration: "No
   results" or "Couldn't search. Try again." If IGDB fails while cached results
   are showing, they stay, with a small note under the last card.

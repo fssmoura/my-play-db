@@ -193,15 +193,20 @@
   line-height: 17px;
 }
 
-/* While a long title scrolls (titleMarquee in results-page.js) the text moves
-   as one piece and is clipped, not ellipsised. */
-.result-title.is-scrolling {
+/* A title too long for its card (marked by titleMarquee in results-page.js)
+   ends in a soft fade instead of an ellipsis, with room after its text so the
+   end can rest clear of the fade once scrolled. It looks the same moving or
+   still, so starting and stopping the scroll changes nothing but position.
+   The 16px matches MARQUEE_EDGE_PX. */
+.result-title.is-long {
   text-overflow: clip;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 16px);
+  mask-image: linear-gradient(to left, transparent, #000 16px);
 }
 
-.result-title.is-scrolling > span {
+.result-title.is-long > span {
   display: inline-block;
-  will-change: transform;
+  padding-right: 16px;
 }
 
 .result-meta {

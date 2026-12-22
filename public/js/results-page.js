@@ -313,70 +313,130 @@ function syncShimmer(node) {
     animation.startTime = 0;
   }
 }
-// A cut-off title, hovered with a mouse: after a short wait it scrolls to its
-// end, rests, fades, and starts over from the beginning. Leaving fades it back
-// to where it started. Off under reduced motion, and on touch (no hover).
+// A cut-off title scrolls until its end shows, rests, dissolves back to the
+// start, rests, and goes again. With a mouse it runs while the card is
+// hovered, and leaving dissolves it back to where it started. On a touch
+// screen (no hover) every cut-off title on screen runs by itself, after a
+// short delay, and stops off screen. Every title moves at the same slow pace,
+// easing in and out over the same ramps, so a longer one only takes longer.
+// A cut-off title is marked .is-long whether or not it's moving (a soft fade
+// at its right edge rather than an ellipsis), so starting and stopping change
+// nothing but its position. Off under reduced motion.
 const MARQUEE = {
-  waitMs: 700, // before each scroll
-  pxPerSecond: 22,
-  minScrollMs: 1600, // so a few pixels still glide rather than jump
-  restMs: 1400, // at the end
-  fadeMs: 300,
-  // Sine in-out: starts and stops gently.
-  easing: "cubic-bezier(0.37, 0, 0.63, 1)",
+  hoverDelayMs: 500,
+  autoDelayMs: 1000, // on touch, before the first run
+  pxPerSecond: 18,
+  rampMs: 800, // easing up to that pace, and down from it
+  minRampMs: 600,
+  restMs: 1600, // at each end
+  fadeMs: 400,
 };
+// Exact quadratic ease-in and ease-out, whose ends meet a constant pace.
+const EASE_IN = "cubic-bezier(0.333, 0, 0.667, 0.333)";
+const EASE_OUT = "cubic-bezier(0.333, 0.667, 0.667, 1)";
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const noHover = matchMedia("(hover: none)");
+
+// The scroll as [ms from its start, px moved, easing onward]. A quadratic
+// ramp covers half the distance a full-pace stretch of the same time would.
+function marqueeScroll(distance) {
+  const full = MARQUEE.pxPerSecond / 1000;
+  const rampMs = Math.max(MARQUEE.minRampMs, Math.min(MARQUEE.rampMs, distance / full));
+  const pace = Math.min(full, distance / rampMs);
+  const ramp = (pace * rampMs) / 2;
+  const cruiseMs = (distance - 2 * ramp) / pace;
+  return [
+    [0, 0, EASE_IN],
+    [rampMs, ramp, "linear"],
+    [rampMs + cruiseMs, distance - ramp, EASE_OUT],
+    [2 * rampMs + cruiseMs, distance, "linear"],
+  ];
+}
+
+// .is-long adds MARQUEE_EDGE_PX of room after the text (so its end can rest
+// clear of the fade); that room doesn't count when deciding if it fits.
+const MARQUEE_EDGE_PX = 16;
+function measureTitle(title) {
+  if (!title.firstElementChild) return false;
+  const room = title.classList.contains("is-long") ? MARQUEE_EDGE_PX : 0;
+  const long = title.scrollWidth - room - title.clientWidth > 1;
+  title.classList.toggle("is-long", long);
+  return long;
+}
 
 function titleMarquee(list) {
-  const running = new Map(); // title element -> its animation
+  const running = new Map(); // title element -> { timer, animations }
+  const fading = new Map(); // title element -> settles its fade-out now
 
-  function start(title) {
+  function run(title) {
+    const state = running.get(title);
     const text = title.firstElementChild;
+    if (!state || !text) return;
     const overflow = title.scrollWidth - title.clientWidth;
-    if (overflow <= 1 || running.has(title)) return;
-    const scroll = Math.max(
-      MARQUEE.minScrollMs,
-      (overflow / MARQUEE.pxPerSecond) * 1000,
-    );
-    const { waitMs, restMs, fadeMs } = MARQUEE;
-    const total = waitMs + scroll + restMs + fadeMs * 2;
+    const steps = marqueeScroll(overflow);
+    const scroll = steps[steps.length - 1][0];
+    const { restMs, fadeMs } = MARQUEE;
+    const total = scroll + 2 * restMs + 2 * fadeMs;
     const at = (ms) => ms / total;
     const end = `translateX(${-overflow}px)`;
-    title.classList.add("is-scrolling");
-    running.set(
-      title,
-      text.animate(
-        [
-          { offset: 0, transform: "translateX(0)", opacity: 1 },
-          { offset: at(waitMs), transform: "translateX(0)", opacity: 1, easing: MARQUEE.easing },
-          { offset: at(waitMs + scroll), transform: end, opacity: 1 },
-          { offset: at(waitMs + scroll + restMs), transform: end, opacity: 1 },
-          { offset: at(waitMs + scroll + restMs + fadeMs), transform: end, opacity: 0 },
-          { offset: at(waitMs + scroll + restMs + fadeMs), transform: "translateX(0)", opacity: 0 },
-          { offset: 1, transform: "translateX(0)", opacity: 1 },
-        ],
-        { duration: total, iterations: Infinity },
-      ),
-    );
+    const keyframes = [
+      ...steps.map(([ms, px, easing]) => ({
+        offset: at(ms),
+        transform: `translateX(${-px}px)`,
+        opacity: 1,
+        easing,
+      })),
+      { offset: at(scroll + restMs), transform: end, opacity: 1 },
+      { offset: at(scroll + restMs + fadeMs), transform: end, opacity: 0 },
+      { offset: at(scroll + restMs + fadeMs), transform: "translateX(0)", opacity: 0 },
+      { offset: at(scroll + restMs + 2 * fadeMs), transform: "translateX(0)", opacity: 1 },
+      { offset: 1, transform: "translateX(0)", opacity: 1 },
+    ];
+    state.animations = [text.animate(keyframes, { duration: total, iterations: Infinity })];
+  }
+
+  function start(title, delay) {
+    if (running.has(title)) return;
+    fading.get(title)?.();
+    if (!measureTitle(title)) return;
+    const state = { animations: [] };
+    state.timer = setTimeout(() => run(title), delay);
+    running.set(title, state);
+  }
+
+  function reset(title, state) {
+    clearTimeout(state.timer);
+    for (const animation of state.animations) animation.cancel();
+  }
+  // Off screen or gone: no need to fade, just put it back.
+  function drop(title) {
+    const state = running.get(title);
+    if (!state) return;
+    running.delete(title);
+    reset(title, state);
   }
 
   function stop(title) {
-    const scrolling = running.get(title);
-    if (!scrolling) return;
+    const state = running.get(title);
+    if (!state) return;
     running.delete(title);
-    scrolling.pause();
-    const text = title.firstElementChild;
-    const fadeOut = text.animate([{ opacity: getComputedStyle(text).opacity }, { opacity: 0 }], {
+    if (!state.animations.length) return reset(title, state);
+    for (const animation of state.animations) animation.pause();
+    const fadeOut = title.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: MARQUEE.fadeMs,
       fill: "forwards",
     });
-    fadeOut.onfinish = () => {
-      // Hovered again meanwhile: that run owns the title now.
-      if (running.has(title)) return fadeOut.cancel();
-      scrolling.cancel();
-      title.classList.remove("is-scrolling");
+    // Hovered again before the fade ends: start() settles it at once.
+    const settle = () => {
+      fading.delete(title);
+      fadeOut.onfinish = null;
+      reset(title, state);
       fadeOut.cancel();
-      text.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MARQUEE.fadeMs });
+    };
+    fading.set(title, settle);
+    fadeOut.onfinish = () => {
+      settle();
+      title.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MARQUEE.fadeMs });
     };
   }
 
@@ -385,21 +445,92 @@ function titleMarquee(list) {
       ? event.target.querySelector(".result-title")
       : null;
   const onEnter = (event) => {
-    if (event.pointerType === "touch" || reducedMotion.matches) return;
+    if (event.pointerType === "touch" || noHover.matches) return;
+    if (reducedMotion.matches) return;
     const title = titleOf(event);
-    if (title) start(title);
+    if (title) start(title, MARQUEE.hoverDelayMs);
   };
   const onLeave = (event) => {
+    if (noHover.matches) return;
     const title = titleOf(event);
     if (title) stop(title);
   };
   // Enter/leave don't bubble; a capturing listener still sees each card's.
   list.addEventListener("pointerenter", onEnter, true);
   list.addEventListener("pointerleave", onLeave, true);
+
+  // Every title is measured whenever its size changes (a hidden page's titles
+  // have none, and are measured once shown). Touch: a title runs while it's
+  // on screen. A title whose text changes is measured and started afresh.
+  const sized =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver((entries) => {
+          for (const { target } of entries) measureTitle(target);
+        });
+  const auto = (title) =>
+    noHover.matches && !reducedMotion.matches && title?.firstElementChild;
+  const seen =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver((entries) => {
+          for (const { target, isIntersecting } of entries) {
+            if (isIntersecting && auto(target)) {
+              start(target, MARQUEE.autoDelayMs);
+            } else {
+              drop(target);
+            }
+          }
+        });
+  const watch = (title) => {
+    sized?.observe(title);
+    seen?.observe(title);
+  };
+  const unwatch = (title) => {
+    sized?.unobserve(title);
+    seen?.unobserve(title);
+  };
+  const titlesIn = (node) =>
+    node.nodeType === 1 && node.matches(".result-card[data-id]")
+      ? [node.querySelector(".result-title")].filter(Boolean)
+      : [];
+  const changes = new MutationObserver((records) => {
+    for (const { type, target, addedNodes, removedNodes } of records) {
+      if (type === "childList" && target === list) {
+        for (const node of removedNodes) {
+          for (const title of titlesIn(node)) {
+            unwatch(title);
+            drop(title);
+          }
+        }
+        for (const node of addedNodes) {
+          for (const title of titlesIn(node)) watch(title);
+        }
+      } else {
+        const title = target.closest?.(".result-title");
+        if (!title) continue;
+        drop(title);
+        measureTitle(title);
+        if (auto(title)) {
+          seen?.unobserve(title);
+          seen?.observe(title);
+        }
+      }
+    }
+  });
+  changes.observe(list, { childList: true, subtree: true });
+  for (const node of list.children) {
+    for (const title of titlesIn(node)) watch(title);
+  }
+
   return () => {
     list.removeEventListener("pointerenter", onEnter, true);
     list.removeEventListener("pointerleave", onLeave, true);
-    for (const scrolling of running.values()) scrolling.cancel();
+    changes.disconnect();
+    sized?.disconnect();
+    seen?.disconnect();
+    for (const [title, state] of running) reset(title, state);
+    for (const settle of [...fading.values()]) settle();
   };
 }
 
