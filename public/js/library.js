@@ -9,14 +9,17 @@ import { supabase } from "/js/supabase.js";
 import { getAccessToken } from "/js/session.js";
 import { fromDbRow } from "/js/games-cache.js";
 import { matchScore, rankGames } from "/js/ranking.js";
+import { combinedProgress } from "/js/achievements-data.js";
 
 // Cards and ranking need no platforms or release-date list, which are most of
 // the weight; the card's year comes from first_release_date. Each copy's
 // achievement counts (all, and unlocked) say whether it has a list and how
-// complete it is, without loading the list.
+// complete it is, without loading the list; an earned platinum comes with its
+// date (at most one row per copy). A game whose lists are on more than one
+// store has them loaded afterwards (combineShared).
 const COLUMNS =
-  "igdb_id, platform, version, playtime, last_played, meta, games(id, name, slug, game_type, first_release_date, " +
-  "cover, alternative_names, popularity, hypes, rating_count), achievements(count), unlocked:achievements(count), platinum:achievements(count)";
+  "id, igdb_id, platform, version, playtime, last_played, meta, games(id, name, slug, game_type, first_release_date, " +
+  "cover, alternative_names, popularity, hypes, rating_count), achievements(count), unlocked:achievements(count), platinum:achievements(unlocked_at)";
 const PAGE = 1000;
 // load() is called on every search; anything younger is reused.
 const FRESH_MS = 60_000;
@@ -41,6 +44,46 @@ async function fetchRows() {
 
 const total = (row) => row.achievements?.[0]?.count ?? 0;
 
+// Games with a shown list on more than one store: their card counts every
+// store's list combined, as the game page does (an achievement earned on any
+// store counts once), not just one store's. Those lists are loaded here and
+// the games' completion and trophies replaced.
+async function combineShared(rows, games) {
+  const shown = new Map();
+  for (const row of rows) {
+    if (!total(row) || row.meta?.progress_hidden) continue;
+    if (!shown.has(row.igdb_id)) shown.set(row.igdb_id, []);
+    shown.get(row.igdb_id).push(row);
+  }
+  const shared = [...shown.values()].filter((copies) => copies.length > 1);
+  if (!shared.length) return;
+  const ids = shared.flat().map((row) => row.id);
+  const byRow = new Map();
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("achievements")
+      .select("owned_game_id, name, description, unlocked_at")
+      .in("owned_game_id", ids)
+      .order("owned_game_id")
+      .order("platform_key")
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    for (const a of data) {
+      if (!byRow.has(a.owned_game_id)) byRow.set(a.owned_game_id, []);
+      byRow.get(a.owned_game_id).push(a);
+    }
+    if (data.length < PAGE) break;
+  }
+  const byId = new Map(games.map((game) => [game.id, game]));
+  for (const copies of shared) {
+    const game = byId.get(copies[0].games?.id);
+    const progress = combinedProgress(copies, byRow);
+    if (!game || !progress?.total) continue;
+    game.completion = progress.unlocked / progress.total;
+    game.trophies = { earned: progress.unlocked, total: progress.total };
+  }
+}
+
 // The store a copy belongs to: PC copies by their launcher (version), others
 // by platform. Same rule as the lab.
 const storeOf = (row) =>
@@ -53,8 +96,10 @@ const storeOf = (row) =>
 // - stores, where it is held ("unknown" only when no known store has it);
 // - completion, unlocked / total achievements of its most complete copy
 //   (null when no copy has a list, or the store hides this player's progress),
-//   and that copy's trophies ({ earned, total }, or null);
-// - platinum, whether any copy's platinum trophy is earned.
+//   and that copy's trophies ({ earned, total }, or null); combineShared then
+//   replaces these with every store's lists combined where there are several;
+// - platinum, whether any copy's platinum trophy is earned, and platinumAt,
+//   the earliest such date (ISO, or null).
 function toList(rows) {
   const byGame = new Map();
   for (const row of rows) {
@@ -69,9 +114,15 @@ function toList(rows) {
       held.game.completion = null;
       held.game.trophies = null;
       held.game.platinum = false;
+      held.game.platinumAt = null;
       byGame.set(row.igdb_id, held);
     }
-    if (row.platinum?.[0]?.count) held.game.platinum = true;
+    for (const { unlocked_at: at } of row.platinum ?? []) {
+      held.game.platinum = true;
+      if (!held.game.platinumAt || Date.parse(at) < Date.parse(held.game.platinumAt)) {
+        held.game.platinumAt = at;
+      }
+    }
     const store = storeOf(row);
     if (!held.game.stores.includes(store)) held.game.stores.push(store);
     if (total(row) && !row.meta?.progress_hidden) {
@@ -134,7 +185,11 @@ export function createLibrary() {
     loading ??= (async () => {
       try {
         const rows = await fetchRows();
-        games = toList(rows);
+        const list = toList(rows);
+        await combineShared(rows, list).catch((error) =>
+          console.warn("Combined achievement counts didn't load", error),
+        );
+        games = list;
         copies = toCopies(rows);
         ids = new Set(games.map((game) => game.id));
         ready = true;

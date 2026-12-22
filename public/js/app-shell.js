@@ -158,16 +158,17 @@ let cleanup = null;
 
 const byTitle = (a, b) => a.name.localeCompare(b.name);
 const time = (iso) => (iso ? Date.parse(iso) : 0);
-// The Library view's sorts (the lab's four). Games with no achievement list,
-// or hidden progress, sort last by completion; at equal completion an earned
-// platinum comes first, then the most recently played.
+// The Library view's sorts (the lab's four). Completion goes by percentage,
+// highest first; among equals an earned platinum comes first (latest earned
+// first), then the most recently played. Games with no achievement list, or
+// hidden progress, go last.
 const SORTS = {
   recent: (a, b) => time(b.lastPlayed) - time(a.lastPlayed) || byTitle(a, b),
   name: byTitle,
   playtime: (a, b) => (b.playtime ?? 0) - (a.playtime ?? 0) || byTitle(a, b),
   completion: (a, b) =>
     (b.completion ?? -1) - (a.completion ?? -1) ||
-    Number(b.platinum) - Number(a.platinum) ||
+    time(b.platinumAt) - time(a.platinumAt) ||
     time(b.lastPlayed) - time(a.lastPlayed) ||
     byTitle(a, b),
 };

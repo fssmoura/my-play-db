@@ -95,7 +95,9 @@ Rules a redesign must keep, with the HIG reason where there is one.
   "Today", "Yesterday", "Nov 25" this year, "Apr 27, 2022" before),
   joined by a centred dot. Then a trophy with earned/total · percentage
   ("42/50 · 84%", a lone "–" with no list); the trophy turns platinum blue
-  once a platinum is earned. Its
+  once a platinum is earned. A game on several stores counts every store's
+  list combined, exactly as its game page does (earned on any store counts
+  once), so the card and the page always agree. Its
   address is `/?view=library`, plus `&sort=name`, `playtime` or `completion`
   when not on the default sort; Home is `/`. Home is blank for now.
 - The Library view has its own bottom toolbar, rising from the bottom and
@@ -105,8 +107,10 @@ Rules a redesign must keep, with the HIG reason where there is one.
   others dimmed), then a divider and Store (dimmed, with a white count badge
   when stores are chosen), which opens a checklist of the stores held, with
   game counts, upward above the bar, plus Clear all. None ticked means every
-  store. Completion uses each game's best store copy, with an earned platinum
-  first among equals, then the most recently played. The store choice resets on reload.
+  store. Completion goes by percentage, highest first; among equals (such
+  as all the 100% games) earned platinums come first, most recently earned
+  first, then the most recently played; games with no list go last.
+  The store choice resets on reload.
 
 **Results**
 

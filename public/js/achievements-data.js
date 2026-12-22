@@ -9,6 +9,7 @@
 // the store's own order (PlayStation's trophy order) rather than grade order.
 //
 //   loadGameAchievements(igdbId) -> { main, stores, total, unlocked, finish, groups }
+//   combinedProgress(owned, byRow) -> { total, unlocked } (the library's cards)
 //   arrange(items, sortKey) -> [{ title, items }]
 //   sortAvailable(items, sortKey), sortOptions: [{ key, label }]
 //   rarityBand(pct), percent(done, total), duration(ms), groupTitle(group, prefixes)
@@ -105,6 +106,35 @@ function comparePosition([la, ia], [lb, ib]) {
 const byPosition = (a, b) =>
   comparePosition(position(a.platform_key), position(b.platform_key));
 
+// The copies whose lists count (a store hiding the player's progress only
+// when no other shows it), the richest first, and their lists combined; null
+// when no copy has a list. `owned` rows need id, platform, version and meta;
+// `byRow` maps each row's id to its achievements, ordered by platform_key.
+function combineCopies(owned, byRow) {
+  const withList = owned.filter((r) => byRow.get(r.id)?.length);
+  const visible = withList.filter((r) => !r.meta?.progress_hidden);
+  const used = (visible.length ? visible : withList).sort(
+    (a, b) =>
+      richness(a) - richness(b) ||
+      byRow.get(b.id).length - byRow.get(a.id).length ||
+      unlockedIn(byRow.get(b.id)) - unlockedIn(byRow.get(a.id)),
+  );
+  if (!used.length) return null;
+  return { used, items: combineLists(used.map((r) => byRow.get(r.id))) };
+}
+
+// One game's progress over every store, counted exactly as its game page
+// counts it: { total, unlocked }, or null with no list. Same arguments as
+// combineCopies; each achievement needs name, description and unlocked_at.
+export function combinedProgress(owned, byRow) {
+  const combined = combineCopies(owned, byRow);
+  if (!combined) return null;
+  return {
+    total: combined.items.length,
+    unlocked: combined.items.filter((i) => i.earned).length,
+  };
+}
+
 export async function loadGameAchievements(igdbId) {
   const { data: owned, error } = await supabase
     .from("player_games")
@@ -131,15 +161,8 @@ export async function loadGameAchievements(igdbId) {
   }
 
   // A store hiding the player's progress is left out when another shows it.
-  const withList = owned.filter((r) => byRow.has(r.id));
-  const visible = withList.filter((r) => !r.meta?.progress_hidden);
-  const used = (visible.length ? visible : withList).sort(
-    (a, b) =>
-      richness(a) - richness(b) ||
-      byRow.get(b.id).length - byRow.get(a.id).length ||
-      unlockedIn(byRow.get(b.id)) - unlockedIn(byRow.get(a.id)),
-  );
-  if (!used.length)
+  const combined = combineCopies(owned, byRow);
+  if (!combined)
     return {
       main: null,
       stores: [],
@@ -148,10 +171,11 @@ export async function loadGameAchievements(igdbId) {
       finish: null,
       groups: [],
     };
+  const { used } = combined;
 
   const rowsById = new Map(used.map((r) => [r.id, r]));
   const main = used[0];
-  const items = combineLists(used.map((r) => byRow.get(r.id))).map((m) => {
+  const items = combined.items.map((m) => {
     const first = m.copies
       .filter((c) => c.unlocked_at)
       .sort((a, b) => a.unlocked_at.localeCompare(b.unlocked_at))[0];
