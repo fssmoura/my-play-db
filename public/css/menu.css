@@ -622,7 +622,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 36px;
+  height: 32px;
   padding: 0 14px;
   border-radius: 999px;
   color: var(--light-gray);
