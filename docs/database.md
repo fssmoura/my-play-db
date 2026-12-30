@@ -6,7 +6,7 @@ column, a database function or a sync script.
 
 ## Tables
 
-Seven tables exist in `public` (`ignored_games` and `library_sync` are described under [Sync model](#sync-model)):
+Eight tables exist in `public` (`ignored_games` and `library_sync` are described under [Sync model](#sync-model)):
 
 - **`games`** - IGDB-canonical metadata, the source of truth for game identity.
   It is a **cache** of IGDB records, not a list of games owned (see
@@ -19,6 +19,9 @@ Seven tables exist in `public` (`ignored_games` and `library_sync` are described
   than the game library.
 - **`owner_allowlist`** - the emails allowed to sign in. Documented in
   [auth.md](auth.md#gate-1---who-can-sign-in).
+
+- **`play_history`** - one row per `player_games` row per day it was played,
+  for stats over time. See [`play_history`](#play_history).
 
 - **`achievements`** - one row per achievement per `player_games` row. See
   [`achievements` columns](#achievements-columns). Steam and Epic are loaded
@@ -40,7 +43,9 @@ Today that is `select` + `update` on `platform_credentials`, `execute` on
 `prune_games_cache()`, and for the library jobs (import, matcher and updater)
 `select`/`insert`/`update` on `games`, `player_games` and `achievements`,
 `select` + `update` on `library_sync`, `select` on `ignored_games` and
-`execute` on `cache_game_details` and `remove_unplayed_ps_plus`. It has no
+`execute` on `cache_game_details` and `remove_unplayed_ps_plus`, and
+`select`/`insert`/`update` on `play_history` plus `execute` on `add_play`
+for the trigger that fills it. It has no
 `delete` anywhere; that function (security definer, `service_role` only) is
 the PSN updater's one way to remove a row, and refuses anything played,
 bought or holding trophies.
@@ -448,7 +453,7 @@ What each platform gives (checked against the real library, Nov 2026):
 | `playtime`     | bigint              | Seconds. Normalized on write from whatever format the platform uses                                                      |
 | `last_played`  | timestamptz         |                                                                                                                          |
 | `first_played` | timestamptz         | PSN only - most platforms don't provide this                                                                             |
-| `play_count`   | integer             | PSN only - most platforms don't provide this                                                                             |
+| `play_count`   | integer             | PSN's own count; elsewhere counted by [`play_history`](#play_history) since Dec 2026, so only a floor                    |
 | `acquisition`  | timestamptz         | When the game was added to the library: Epic `acquisitionDate`, EA `addedDate`                                           |
 | `meta`         | jsonb               | Platform-specific IDs and data needed for re-syncing. Shape varies per platform - see below                              |
 | `synced_at`    | timestamptz         | Last time this row was written                                                                                           |
@@ -602,6 +607,28 @@ No dedicated boolean column - derive it from `meta`:
 | Xbox     | `meta.has_achievements = true`                                  |
 | EA       | `meta.achievement_set_override` is present                      |
 
+## `play_history`
+
+No platform gives play by day, so the trigger `track_play_history` on
+`player_games` infers it from what each sync changes: one row per copy per
+day (Europe/Lisbon), with the seconds and plays added that day. Started 30 Dec
+2026; nothing earlier exists. `player_games` keeps the platforms' own totals.
+
+Rules it must keep:
+
+- **Real data wins.** PSN's own play count is used when higher; elsewhere a
+  play is `last_played` moving later, and is also added to
+  `player_games.play_count`.
+- **Only the updaters count** (`service_role`): hand edits, new imports,
+  playtime going down and backfilled old dates are ignored.
+- **An unlabelled Xbox launch isn't a copy.** Steam and Microsoft copies date
+  themselves, so their launches are ignored. Epic and EA only date a play by
+  when a sync noticed it, so a launch dates the play for them and they add the
+  minutes. Updaters run in parallel, so either can arrive first.
+- **Minutes under an unchanged date are a late report** (Xbox) for that day,
+  not a new play: every updater moves `last_played` on a new session. A
+  platform that doesn't would need its own rule.
+
 ## Sync model
 
 Import and matching are separate steps. A platform's list is saved first, as
@@ -718,8 +745,11 @@ title, all of them; the owner ignores what isn't wanted afterwards. Two kinds:
   saw being opened while signed into Xbox. Only `last_played`; `version` is
   null. Windows doesn't catch every game.
 
-`last_played` from `lastTimePlayed`; first played, play count and acquisition
-stay empty. `ignored_games` uses `platform = 'xbox'` and the `title_id`.
+`last_played` from `lastTimePlayed`, the session's start; first played and
+acquisition stay empty, and play count comes only from
+[`play_history`](#play_history). Minecraft: Java Edition is a store title, but
+Xbox never counts its minutes (always 0), so its playtime was hand-entered from
+the PC's launcher logs and only `last_played` moves. `ignored_games` uses `platform = 'xbox'` and the `title_id`.
 
 A versionless row means "only a date". After matching, if another row has the
 same IGDB game (the same game on another store) it stays versionless and,
